@@ -1,0 +1,55 @@
+name: PFZ Precision EQ P001 - Windows VST3
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'PFZ_Precision_EQ_Package_001.zip'
+      - '.github/workflows/pfz-precision-eq-001.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pfz-precision-eq-001-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 35
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Extract exact P001 package
+        run: |
+          $package = 'PFZ_Precision_EQ_Package_001.zip'
+          if (!(Test-Path -LiteralPath $package -PathType Leaf)) {
+            throw "Upload $package to the repository root first."
+          }
+          Expand-Archive -LiteralPath $package -DestinationPath source
+          python source/PFZPrecisionEQ/scripts/verify_source.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Configure Windows x64 Release
+        run: cmake -S source/PFZPrecisionEQ -B build -G "Visual Studio 17 2022" -A x64 -DPFZ_BUILD_HOST_CHECKS=ON
+
+      - name: Build plugin and bounded checks
+        run: cmake --build build --config Release --target PFZPrecisionEQ_VST3 PFZEQDSPTests PFZEQHostChecks --parallel 2
+
+      - name: Run DSP and processor checks
+        run: ctest --test-dir build -C Release --output-on-failure --timeout 60
+
+      - name: Stage exact Windows bundle
+        run: python source/PFZPrecisionEQ/scripts/stage_windows.py --build build --output dist
+
+      - name: Upload one Windows download
+        uses: actions/upload-artifact@v4
+        with:
+          name: PFZ_Precision_EQ_Windows_P001
+          path: dist/
+          if-no-files-found: error
+          compression-level: 6
