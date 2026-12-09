@@ -1,0 +1,65 @@
+name: PFZ Precision EQ P002 - Windows VST3
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pfz-precision-eq-002-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 35
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Verify and extract the exact source package
+        run: |
+          $package = 'PFZ_Precision_EQ_Package_002.zip'
+          if (!(Test-Path -LiteralPath $package -PathType Leaf)) {
+            throw "Upload $package intact to the repository root."
+          }
+          $actual = (Get-FileHash -LiteralPath $package -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actual -ne '231442b51d3a589e6575f9468efb4c9fd6b9a4c7f7cc0aea83a1358d78f3cdbd') {
+            throw 'Package checksum mismatch. Use the matching ZIP and workflow.'
+          }
+          Expand-Archive -LiteralPath $package -DestinationPath source
+          python source/PFZPrecisionEQ/scripts/verify_source.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Configure Windows x64 Release
+        run: cmake -S source/PFZPrecisionEQ -B build -G "Visual Studio 17 2022" -A x64 -DPFZ_BUILD_HOST_CHECKS=ON
+
+      - name: Compile plugin and focused checks
+        run: cmake --build build --config Release --parallel 2 --target PFZPrecisionEQ_VST3 PFZEQDSPTests PFZEQHostChecks
+
+      - name: Check audio, controls, presets and editor
+        run: ctest --test-dir build -C Release --output-on-failure --timeout 60
+
+      - name: Stage the exact Windows x64 VST3 bundle
+        run: python source/PFZPrecisionEQ/scripts/stage_windows.py --build build --output install
+
+      - name: Upload one Windows download
+        uses: actions/upload-artifact@v4
+        with:
+          name: PFZ_Precision_EQ_Windows_P002
+          path: install/
+          if-no-files-found: error
+          compression-level: 6
+
+      - name: Save diagnostics if a check fails
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: PFZ_Precision_EQ_Windows_P002-Check-Results
+          path: |
+            build/Testing/Temporary/LastTest.log
+            build/PFZ_Precision_EQ_P002_Preview*.png
+          if-no-files-found: ignore
