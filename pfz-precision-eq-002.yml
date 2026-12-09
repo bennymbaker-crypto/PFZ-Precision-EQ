@@ -1,0 +1,30 @@
+name: PFZ Precision EQ P002 - Windows VST3
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pfz-precision-eq-002-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 35
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Verify and extract the exact source package
+        run: |
+          $package = 'PFZ_Precision_EQ_Package_002.zip'
+          if (!(Test-Path -LiteralPath $package -PathType Leaf)) {
+            throw "Upload $package intact to the repository root."
+          }
+          $actual = (Get-FileHash -LiteralPath $package -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actual -ne '231442b51d3a589e6575f9468efb4c
